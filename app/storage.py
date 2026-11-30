@@ -20,6 +20,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .editwav import build_edit_wav
 from .wavio import parse_wav, render_wav
 
 
@@ -182,8 +183,8 @@ class Storage:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
 
-    def rebuild_wav(self, job_id: str, manifest: dict) -> bytes:
-        """主录原件 + 归档补丁段重建交付时的 WAV；未动样点始终来自同一份原件。"""
+    def rebuild_samples(self, job_id: str, manifest: dict) -> list[int]:
+        """主录原件 + 归档补丁段重建交付时的样点；未动样点始终来自同一份原件。"""
         samples = self.read_primary_samples(job_id)
         if len(samples) != manifest["primary_total"]:
             raise RuntimeError("主录原件长度与归档不一致，拒绝重建")
@@ -193,7 +194,19 @@ class Storage:
             if end - start != len(values):
                 raise RuntimeError("归档补丁段长度不合法")
             samples[start:end] = values
-        return render_wav(samples)
+        return samples
+
+    def rebuild_wav(self, job_id: str, manifest: dict) -> bytes:
+        return render_wav(self.rebuild_samples(job_id, manifest))
+
+    def rebuild_edit_wav(self, job_id: str, manifest: dict) -> bytes:
+        """生成剪辑版：原件 RIFF 结构照留，data 换补后样点，补片段写入具名区域。
+
+        只读原件与归档，即时生成，不落盘、不改动任何已存文件。
+        """
+        raw = (self.job_dir(job_id) / "primary.wav").read_bytes()
+        samples = self.rebuild_samples(job_id, manifest)
+        return build_edit_wav(raw, samples, manifest["segments"], manifest["repair_id"])
 
     # ------------------------------------------------------------------ #
     # 在途令牌（进程内，重启清空）

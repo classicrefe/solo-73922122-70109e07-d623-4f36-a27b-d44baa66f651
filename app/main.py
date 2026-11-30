@@ -7,6 +7,8 @@
   POST /jobs/{id}/deliver 凭在途令牌交片，成功后给修复号并归档（只存补丁）
   GET  /repairs/{repair_id}        查归档元数据
   GET  /repairs/{repair_id}/wav    凭修复号下载当时的 WAV（更正/重启后仍可下载）
+  GET  /repairs/{repair_id}/edit.wav  下载剪辑版：声音与普通下载逐样点一致，
+                                   并为每段归档补片写入 cue/LIST(adtl) 具名区域
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from typing import Any
 from fastapi import FastAPI, File, Form, HTTPException, Path as PathParam, UploadFile
 from fastapi.responses import JSONResponse, Response
 
+from .editwav import EditVersionError
 from .models import (
     ValidationError,
     plan_patch,
@@ -104,6 +107,12 @@ async def _job_not_found_handler(_request, exc: JobNotFound):
 @app.exception_handler(RepairNotFound)
 async def _repair_not_found_handler(_request, exc: RepairNotFound):
     return _error(404, f"修复号不存在：{exc.args[0]}")
+
+
+@app.exception_handler(EditVersionError)
+async def _edit_version_error_handler(_request, exc: EditVersionError):
+    # 原件标记结构问题只影响剪辑版；普通下载照常
+    return _error(422, f"无法生成剪辑版：{exc}")
 
 
 def _require_patching(rec) -> None:
@@ -238,6 +247,7 @@ def deliver(
             fill_count=len(plan.fills),
             delivered_at=manifest["delivered_at"],
             download_url=f"/repairs/{repair_id}/wav",
+            edit_download_url=f"/repairs/{repair_id}/edit.wav",
         )
 
 
@@ -266,6 +276,26 @@ def download_repair_wav(repair_id: str = PathParam(..., pattern=r"^RPR-[0-9a-f]{
         content=wav_bytes,
         media_type="audio/wav",
         headers={"Content-Disposition": f'attachment; filename="{repair_id}.wav"'},
+    )
+
+
+@app.get("/repairs/{repair_id}/edit.wav", tags=["归档"])
+def download_repair_edit_wav(repair_id: str = PathParam(..., pattern=r"^RPR-[0-9a-f]{16}$")) -> Response:
+    """凭修复号下载**剪辑版** WAV：声音与普通下载逐样点一致，并为每段归档补片
+    写入 cue 标记与 LIST/adtl 具名区域（起点=采样号，长度=样点数），剪辑软件
+    可直接跳到补过的地方。
+
+    仅支持单 data 块的 PCM 主录；原标记（编号、位置、文字）与无关 RIFF 块
+    逐字节照留，新编号彼此不同且避开原编号。原标记重号或文字指向不存在的
+    编号时返回 422 并写明原因（普通下载不受影响）。原件与归档保持原样，
+    重启后旧修复号仍可导出。
+    """
+    manifest = _find_manifest(repair_id)
+    wav_bytes = storage.rebuild_edit_wav(manifest["job_id"], manifest)
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={"Content-Disposition": f'attachment; filename="{repair_id}-edit.wav"'},
     )
 
 
@@ -301,6 +331,7 @@ def _repair_payload(manifest: dict) -> RepairMetaOut:
         gaps=manifest["gaps"],
         segments=manifest["segments"],
         download_url=f"/repairs/{repair_id}/wav",
+        edit_download_url=f"/repairs/{repair_id}/edit.wav",
     )
 
 

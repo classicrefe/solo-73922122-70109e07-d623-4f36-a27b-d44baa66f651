@@ -55,6 +55,7 @@ class DeliverOut(BaseModel):
     fill_count: int
     delivered_at: float
     download_url: str
+    edit_download_url: str = Field(..., description="剪辑版下载地址（含补片区域标记）")
 
 
 class RepairMetaOut(BaseModel):
@@ -69,6 +70,7 @@ class RepairMetaOut(BaseModel):
     gaps: list[GapModel]
     segments: list[SegmentOut]
     download_url: str
+    edit_download_url: str = Field(..., description="剪辑版下载地址（含补片区域标记）")
 
 
 class HealthOut(BaseModel):
