@@ -1,0 +1,20 @@
+services:
+  patch-api:
+    build: .
+    container_name: audio-patch-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # 持久化上传原件、作业记录与修复归档；重启后凭修复号仍可下载
+      - patch-data:/data
+    environment:
+      PATCH_DATA_DIR: /data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  patch-data:

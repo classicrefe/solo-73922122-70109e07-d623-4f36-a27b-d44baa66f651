@@ -1,0 +1,6 @@
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+# 测试用（运行期不需要）
+pytest==9.2.0
+httpx==0.29.0
